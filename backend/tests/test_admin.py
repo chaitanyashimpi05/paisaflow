@@ -1,5 +1,7 @@
 """Admin pages: who may use them, the fraud review queue, and the system-wide money check."""
 
+import logging
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -101,6 +103,24 @@ def test_reviewing_twice_keeps_the_first_reviewer(admin, flagged, make_user, db:
     assert again.json() == first
 
 
+@pytest.mark.parametrize("admin_is", ["sender", "receiver"])
+def test_admins_cannot_review_alerts_on_their_own_transfers(admin, make_user, db: Session, admin_is) -> None:
+    """Separation of duties: otherwise an admin could quietly clear their own suspicious payment."""
+    other = make_user("ravi@example.com", name="Ravi Kumar")
+    payer, payee_email = (admin, "ravi@example.com") if admin_is == "sender" else (other, "admin@example.com")
+    topup(payer, 50_000_00)
+    send(payer, payee_email, 50_000_00)
+    alert_id = alerts(admin)["items"][0]["id"]
+
+    res = review(admin, alert_id)
+    assert res.status_code == 403 and res.json()["error"]["code"] == "SELF_REVIEW"
+    assert alerts(admin, "?status=open")["items"][0]["id"] == alert_id  # still open
+
+    second = make_user("second@example.com", name="Second Admin")
+    set_role(db, "second@example.com", "admin")
+    assert review(second, alert_id).json()["reviewed_by"]["email"] == "second@example.com"
+
+
 def test_review_refusals(admin, flagged) -> None:
     alert_id = alerts(admin)["items"][0]["id"]
     assert review(admin, 999_999).json()["error"]["code"] == "ALERT_NOT_FOUND"
@@ -145,7 +165,37 @@ def test_stats_catch_a_tampered_balance(admin, flagged, db: Session) -> None:
     assert stats["books_balanced"] is False
 
 
+def test_stats_report_a_missing_system_wallet_instead_of_crashing(admin, db: Session) -> None:
+    db.execute(text("DELETE FROM wallets WHERE is_system"))  # possible only while no money has moved yet
+    db.commit()
+    try:
+        res = admin.get("/api/admin/stats")
+        assert res.status_code == 200
+        assert res.json()["books_balanced"] is False
+    finally:
+        db.execute(text("INSERT INTO wallets (is_system, balance_paise) VALUES (true, 0)"))
+        db.commit()
+
+
 # ---- the make-admin command ----
+
+
+def test_cli_logs_role_changes_and_warns_when_no_admin_is_left(make_user, capsys) -> None:
+    make_user("asha@example.com")
+    records: list[logging.LogRecord] = []
+    handler = logging.Handler()
+    handler.emit = records.append
+    audit = logging.getLogger("paisaflow.admin")
+    audit.addHandler(handler)
+    old_level, audit.level = audit.level, logging.INFO
+    try:
+        cli.main(["make-admin", "asha@example.com"])
+        cli.main(["remove-admin", "asha@example.com"])
+    finally:
+        audit.removeHandler(handler)
+        audit.setLevel(old_level)
+    assert [(r.getMessage(), r.fields["role"]) for r in records] == [("role_changed", "admin"), ("role_changed", "user")]
+    assert "no admins left" in capsys.readouterr().err
 
 
 def test_cli_makes_and_removes_admins(make_user, db: Session, capsys) -> None:

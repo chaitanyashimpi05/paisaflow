@@ -79,7 +79,18 @@ def review_alert(db: Session, *, alert_id: int, admin_id: int) -> FraudAlertOut:
 
     The UPDATE only matches an OPEN alert, so two admins clicking at the same moment can't both "win";
     the database decides, and the loser just gets the already-reviewed alert back.
+
+    Separation of duties: an admin is also a normal user with a wallet, so they may not review an alert
+    on a transfer they sent or received. Otherwise they could quietly clear their own suspicious payment.
     """
+    row = db.execute(_alert_query().where(FraudAlert.id == alert_id)).first()
+    if row is None:
+        raise _not_found()
+    _, _, sender, receiver, _ = row
+    if admin_id in (sender.id, receiver.id):
+        logger.warning("fraud_alert_self_review_refused", extra={"fields": {"alert_id": alert_id, "admin_id": admin_id}})
+        raise AppError(403, "SELF_REVIEW", "Another admin has to review alerts on your own transfers.")
+
     reviewed_now = db.execute(
         update(FraudAlert)
         .where(FraudAlert.id == alert_id, FraudAlert.status == "open")
@@ -87,9 +98,7 @@ def review_alert(db: Session, *, alert_id: int, admin_id: int) -> FraudAlertOut:
         .returning(FraudAlert.id)
     ).scalar_one_or_none()
     db.commit()
-    row = db.execute(_alert_query().where(FraudAlert.id == alert_id)).first()
-    if row is None:
-        raise _not_found()
+    row = db.execute(_alert_query().where(FraudAlert.id == alert_id)).one()  # alerts are never deleted
     if reviewed_now is not None:
         # An audit line: who reviewed what, and when (the log timestamp).
         logger.info("fraud_alert_reviewed", extra={"fields": {"alert_id": alert_id, "admin_id": admin_id}})
@@ -108,7 +117,9 @@ _STATS_SQL = text(
         (SELECT count(*) FROM transactions)                                             AS transactions,
         (SELECT count(*) FROM fraud_alerts WHERE status = 'open')                       AS open_alerts,
         (SELECT COALESCE(SUM(balance_paise), 0)::bigint FROM wallets WHERE NOT is_system) AS total_user_balance,
-        (SELECT balance_paise FROM wallets WHERE is_system)                             AS system_balance,
+        -- COALESCE: if the system wallet were ever missing, report broken books instead of crashing.
+        (SELECT EXISTS (SELECT 1 FROM wallets WHERE is_system))                          AS has_system_wallet,
+        (SELECT COALESCE(SUM(balance_paise), 0)::bigint FROM wallets WHERE is_system)     AS system_balance,
         (SELECT COALESCE(SUM(amount_paise), 0)::bigint FROM ledger_entries)             AS ledger_sum,
         (SELECT count(*) FROM wallets w LEFT JOIN ledger_per_wallet l ON l.wallet_id = w.id
           WHERE w.balance_paise <> COALESCE(l.total, 0))                               AS out_of_sync
@@ -118,10 +129,18 @@ _STATS_SQL = text(
 
 def stats(db: Session) -> StatsOut:
     r = db.execute(_STATS_SQL).one()
-    balanced = r.ledger_sum == 0 and r.out_of_sync == 0 and r.total_user_balance + r.system_balance == 0
+    balanced = (
+        r.has_system_wallet
+        and r.ledger_sum == 0
+        and r.out_of_sync == 0
+        and r.total_user_balance + r.system_balance == 0
+    )
     if not balanced:
         # Money that doesn't add up is never the caller's fault: log it loudly so it gets noticed.
-        logger.error("books_out_of_balance", extra={"fields": {"ledger_sum": r.ledger_sum, "out_of_sync": r.out_of_sync}})
+        logger.error(
+            "books_out_of_balance",
+            extra={"fields": {"ledger_sum": r.ledger_sum, "out_of_sync": r.out_of_sync, "has_system_wallet": r.has_system_wallet}},
+        )
     return StatsOut(
         users=r.users,
         transactions=r.transactions,
