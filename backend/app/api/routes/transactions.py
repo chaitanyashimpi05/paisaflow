@@ -1,4 +1,6 @@
 from datetime import date
+
+_EARLIEST, _LATEST = date(2000, 1, 1), date(2100, 12, 31)
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -24,6 +26,10 @@ def filters_from_query(
     date_from: Annotated[date | None, Query(alias="from")] = None,
     date_to: Annotated[date | None, Query(alias="to")] = None,
 ) -> Filters:
+    # Extreme dates (0001-01-01, 9999-12-31) overflow when shifted to IST midnight in UTC, so keep a sane range.
+    for d in (date_from, date_to):
+        if d is not None and not (_EARLIEST <= d <= _LATEST):
+            raise AppError(422, "INVALID_DATE_RANGE", "Pick dates between 2000 and 2100.")
     if date_from and date_to and date_from > date_to:
         raise AppError(422, "INVALID_DATE_RANGE", "The start date must be on or before the end date.")
     return Filters(q=(q or "").strip() or None, type=type, direction=direction, date_from=date_from, date_to=date_to)

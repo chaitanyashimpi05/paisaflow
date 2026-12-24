@@ -35,6 +35,9 @@ def send_money(
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TransactionOut:
+    # Counted before anything else (and committed on its own), so failed attempts count too:
+    # without this, POST /transfers would be an unlimited "does this email have an account?" oracle.
+    rate_limit.hit("transfer", rate_limit.rate_key(str(user.id)), get_settings().transfer_limit_per_user, 60)
     result = wallet_service.transfer(
         db,
         user_id=user.id,

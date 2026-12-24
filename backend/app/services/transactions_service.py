@@ -4,8 +4,6 @@ Rule 8: every query here is scoped to ONE wallet, the logged-in user's, passed i
 from the session. A transaction is visible only if that wallet is its sender or receiver.
 """
 
-import base64
-import binascii
 import csv
 import io
 from collections.abc import Iterator
@@ -98,16 +96,29 @@ def _to_out(row) -> TransactionOut:
 # Faster than OFFSET on big tables, and rows don't shift between pages when new ones arrive.
 
 
-def _encode_cursor(created_at: datetime, txn_id: int) -> str:
-    return base64.urlsafe_b64encode(f"{created_at.isoformat()}|{txn_id}".encode()).decode()
+def _encode_cursor(public_id: UUID) -> str:
+    """The cursor is the public UUID of the last row shown. The internal id is a global counter;
+    putting it in the cursor would let anyone estimate how many transactions the platform handles."""
+    return str(public_id)
 
 
-def _decode_cursor(cursor: str) -> tuple[datetime, int]:
+def _decode_cursor(db: Session, wallet_id: int, cursor: str) -> tuple[datetime, int]:
+    """Turn the cursor back into (created_at, id) for the keyset query, but only for one of the
+    caller's own transactions, so the cursor can't be used to probe other people's rows."""
+    invalid = AppError(400, "INVALID_CURSOR", "That page link is invalid. Go back to the first page.")
     try:
-        created_at, txn_id = base64.urlsafe_b64decode(cursor.encode()).decode().split("|")
-        return datetime.fromisoformat(created_at), int(txn_id)
-    except (ValueError, binascii.Error, UnicodeDecodeError):
-        raise AppError(400, "INVALID_CURSOR", "That page link is invalid. Go back to the first page.") from None
+        public_id = UUID(cursor)
+    except ValueError:
+        raise invalid from None
+    row = db.execute(
+        select(Transaction.created_at, Transaction.id).where(
+            Transaction.public_id == public_id,
+            or_(Transaction.sender_wallet_id == wallet_id, Transaction.receiver_wallet_id == wallet_id),
+        )
+    ).first()
+    if row is None:
+        raise invalid
+    return row.created_at, row.id
 
 
 def list_transactions(
@@ -115,12 +126,12 @@ def list_transactions(
 ) -> tuple[list[TransactionOut], str | None]:
     stmt = _base_query(wallet_id, filters)
     if cursor:
-        after_ts, after_id = _decode_cursor(cursor)
+        after_ts, after_id = _decode_cursor(db, wallet_id, cursor)
         stmt = stmt.where(tuple_(Transaction.created_at, Transaction.id) < tuple_(after_ts, after_id))
     rows = db.execute(stmt.limit(limit + 1)).all()  # one extra row tells us if there's a next page
     has_more = len(rows) > limit
     rows = rows[:limit]
-    next_cursor = _encode_cursor(rows[-1].Transaction.created_at, rows[-1].Transaction.id) if has_more else None
+    next_cursor = _encode_cursor(rows[-1].Transaction.public_id) if has_more else None
     return [_to_out(r) for r in rows], next_cursor
 
 

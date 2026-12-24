@@ -222,6 +222,18 @@ def test_preview_refusals(asha_and_ravi, email, code) -> None:
     assert res.json()["error"]["code"] == code
 
 
+def test_sending_is_rate_limited_so_it_cant_probe_emails(asha_and_ravi, monkeypatch) -> None:
+    """POST /transfers answers 404 (no account) vs 422 (no money), so it leaks which emails exist.
+    Failed attempts must count, or the preview limit could be bypassed through this endpoint."""
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "transfer_limit_per_user", 3)
+    asha, _ = asha_and_ravi
+    codes = [send(asha, f"probe{i}@example.com", 1).status_code for i in range(4)]
+    assert codes == [404, 404, 404, 429]
+    assert send(asha, "ravi@example.com", 1).status_code == 429  # a real payment waits too
+
+
 def test_preview_is_rate_limited(asha_and_ravi, monkeypatch) -> None:
     """Stops someone scraping which emails have accounts."""
     from app.core.config import get_settings

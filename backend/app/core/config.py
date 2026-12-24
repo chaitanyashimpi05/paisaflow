@@ -64,6 +64,8 @@ class Settings(BaseSettings):
     max_topup_paise: int = 50_000_00  # one top-up can't exceed the daily limit anyway
     max_transfer_paise: int = 2_00_000_00  # ₹2,00,000 per transfer
     preview_limit_per_user: int = 30  # recipient look-ups per minute (stops scraping who has an account)
+    # Sending also reveals whether an email has an account (404 vs 422), so it needs a limit of its own.
+    transfer_limit_per_user: int = 10  # transfer attempts per minute
 
     signup_limit_per_ip: int = 10
     signup_window_per_ip_seconds: int = 60 * 60

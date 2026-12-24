@@ -120,9 +120,34 @@ def test_pages_cover_everything_exactly_once_newest_first(make_user, db: Session
     assert seen == [700, 600, 500, 400, 300, 200, 100]
 
 
+def test_cursor_does_not_reveal_internal_ids(make_user) -> None:
+    """The internal id is a platform-wide counter; the cursor must only carry the public UUID."""
+    asha = make_user("asha@example.com")
+    topup(asha, 100)
+    topup(asha, 200)
+    page = asha.get("/api/transactions?limit=1").json()
+    assert page["next_cursor"] == page["items"][0]["id"]
+
+
+def test_cannot_page_using_someone_elses_transaction(three_users) -> None:
+    asha, ravi, _ = three_users
+    private_id = next(t["id"] for t in _items(ravi) if t["note"] == "Private between Ravi and Meera")
+    res = asha.get(f"/api/transactions?cursor={private_id}")
+    assert res.status_code == 400 and res.json()["error"]["code"] == "INVALID_CURSOR"
+
+
+@pytest.mark.parametrize("query", ["?to=9999-12-31", "?from=0001-01-01", "?from=1999-12-31"])
+def test_extreme_dates_are_a_clean_422_not_a_crash(three_users, query) -> None:
+    asha, _, _ = three_users
+    for path in ("/api/transactions", "/api/transactions/export.csv"):
+        res = asha.get(path + query)
+        assert res.status_code == 422 and res.json()["error"]["code"] == "INVALID_DATE_RANGE"
+
+
 def test_bad_cursor_and_limits(three_users) -> None:
     asha, _, _ = three_users
     assert asha.get("/api/transactions?cursor=garbage!!").json()["error"]["code"] == "INVALID_CURSOR"
+    assert asha.get(f"/api/transactions?cursor={uuid.uuid4()}").json()["error"]["code"] == "INVALID_CURSOR"
     assert asha.get("/api/transactions?limit=0").status_code == 422
     assert asha.get("/api/transactions?limit=101").status_code == 422
 
