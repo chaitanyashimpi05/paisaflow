@@ -419,7 +419,12 @@ def test_failed_attempts_still_count_after_the_request_fails(client: TestClient,
     for _ in range(3):
         login(client, "ghost@example.com", "wrong-password-1")
     rows = db.execute(select(RateLimitBucket.key, RateLimitBucket.count)).all()
-    counts = {key.split(":")[0]: count for key, count in rows}
+    # Sum per scope: if the 3 attempts straddle a window boundary (e.g. 12:05:59 / 12:06:00),
+    # the count is split across two rows, and that's correct behaviour, not a lost attempt.
+    counts: dict[str, int] = {}
+    for key, count in rows:
+        scope = key.split(":")[0]
+        counts[scope] = counts.get(scope, 0) + count
     assert counts == {"login_ip_email": 3, "login_fail_email": 3, "login_fail_ip": 3}
 
 

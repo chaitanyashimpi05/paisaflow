@@ -59,6 +59,14 @@ class Settings(BaseSettings):
     login_attack_tries_per_ip: int = 3
     # ...and the account accepts at most this many attempts in total, from all IPs (bounds a botnet).
     login_attack_cap_per_email: int = 100
+    # --- Money (all in paise: ₹1 = 100 paise) ---
+    topup_daily_limit_paise: int = 50_000_00  # ₹50,000 per user per day (India time)
+    max_topup_paise: int = 50_000_00  # one top-up can't exceed the daily limit anyway
+    max_transfer_paise: int = 2_00_000_00  # ₹2,00,000 per transfer
+    preview_limit_per_user: int = 30  # recipient look-ups per minute (stops scraping who has an account)
+    # Sending also reveals whether an email has an account (404 vs 422), so it needs a limit of its own.
+    transfer_limit_per_user: int = 10  # transfer attempts per minute
+
     signup_limit_per_ip: int = 10
     signup_window_per_ip_seconds: int = 60 * 60
 

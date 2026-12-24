@@ -100,6 +100,28 @@ def db() -> Iterator:
 
 
 @pytest.fixture
+def make_user():
+    """Factory: make_user("asha@example.com") -> a TestClient already signed up and logged in as Asha."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from tests.helpers import signup
+
+    opened: list = []
+
+    def _make(email: str, name: str = "Test User"):
+        c = TestClient(app, base_url="https://testserver")
+        c.__enter__()
+        opened.append(c)
+        assert signup(c, email, name=name).status_code == 201
+        return c
+
+    yield _make
+    for c in opened:
+        c.__exit__(None, None, None)
+
+
+@pytest.fixture
 def client() -> Iterator:
     from fastapi.testclient import TestClient
 
