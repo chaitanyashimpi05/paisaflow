@@ -32,19 +32,33 @@ class Settings(BaseSettings):
     session_idle_timeout_hours: int = 24
     # Only write last_seen_at at most this often, so not every request writes to the DB.
     session_touch_interval_seconds: int = 300
-    # Cookies are Secure (HTTPS only). Browsers treat http://localhost as secure, so local dev still works.
-    cookie_secure: bool = True
+    # (Cookies are always Secure + __Host- prefixed. Browsers treat http://localhost as secure, so local dev works.)
+
+    # --- Client IP ---
+    # How many reverse proxies (nginx, a load balancer) sit in front of the app.
+    # 0 = clients connect directly: ignore X-Forwarded-For, because anyone can fake that header.
+    # 1 = one proxy: trust the LAST address it added to X-Forwarded-For.
+    trusted_proxy_count: int = 0
 
     # --- CSRF ---
     # Browsers send an Origin header on cross-site POSTs. Any origin not listed here is rejected.
     allowed_origins: list[str] = ["http://localhost:5173", "http://localhost:8000"]
 
     # --- Rate limits (count, window in seconds) ---
+    # FAILED logins from one IP, whatever the email: stops one machine spraying passwords at many accounts.
+    # Only failures count, and the limit is high, because thousands of real users can share one IP (mobile NAT).
+    login_failure_limit_per_ip: int = 100
+    login_failure_window_per_ip_seconds: int = 60
+    # Every login attempt for one (IP, account) pair.
     login_limit_per_ip_and_email: int = 5
     login_window_ip_and_email_seconds: int = 60
-    # Per account, across all IPs: stops slow credential stuffing from many machines.
-    login_limit_per_email: int = 10
-    login_window_per_email_seconds: int = 15 * 60
+    # FAILED logins for one account from anywhere. At this many, the account is "under attack" (see below).
+    login_failure_limit_per_email: int = 10
+    login_failure_window_per_email_seconds: int = 15 * 60
+    # While under attack: each IP gets this many attempts for the account (the owner can survive a typo)...
+    login_attack_tries_per_ip: int = 3
+    # ...and the account accepts at most this many attempts in total, from all IPs (bounds a botnet).
+    login_attack_cap_per_email: int = 100
     signup_limit_per_ip: int = 10
     signup_window_per_ip_seconds: int = 60 * 60
 
