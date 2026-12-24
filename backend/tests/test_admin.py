@@ -135,7 +135,7 @@ def test_alert_pages(admin, flagged) -> None:
     second = alerts(admin, f"?limit=1&cursor={first['next_cursor']}")
     assert second["next_cursor"] is None
     assert first["items"][0]["id"] != second["items"][0]["id"]
-    for bad in ("abc", "999999"):
+    for bad in ("abc", "999999", "0", "-1", "9" * 25, "١٢"):  # the last is Arabic-Indic digits
         assert admin.get(f"/api/admin/fraud-alerts?cursor={bad}").json()["error"]["code"] == "INVALID_CURSOR"
 
 

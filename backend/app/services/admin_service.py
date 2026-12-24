@@ -61,10 +61,9 @@ def list_alerts(db: Session, *, status: str | None, limit: int, cursor: str | No
     if status:
         stmt = stmt.where(FraudAlert.status == status)
     if cursor:
-        try:
-            after = db.get(FraudAlert, int(cursor))
-        except ValueError:
-            after = None
+        # Range-check before querying: a 20-digit number parses fine in Python but overflows Postgres bigint.
+        after_id = int(cursor) if cursor.isascii() and cursor.isdigit() else 0
+        after = db.get(FraudAlert, after_id) if 1 <= after_id <= 2**63 - 1 else None
         if after is None:
             raise AppError(400, "INVALID_CURSOR", "That page link is invalid. Go back to the first page.")
         stmt = stmt.where(tuple_(FraudAlert.created_at, FraudAlert.id) < tuple_(after.created_at, after.id))
