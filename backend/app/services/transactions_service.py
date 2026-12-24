@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, aliased
 from app.core.db import get_sessionmaker
 from app.core.errors import AppError
 from app.core.money import IST, ist_midnight_utc, paise_to_rupees
-from app.models import Transaction, User, Wallet
+from app.models import LedgerEntry, Transaction, User, Wallet
 from app.schemas.wallet import Counterparty, SummaryDay, TransactionOut
 
 SYSTEM_NAME = "PaisaFlow demo money"
@@ -41,6 +41,7 @@ def _escape_like(value: str) -> str:
 def _base_query(wallet_id: int, filters: Filters) -> Select:
     other_wallet = aliased(Wallet)
     other_user = aliased(User)
+    my_line = aliased(LedgerEntry)
     is_outgoing = Transaction.sender_wallet_id == wallet_id
     other_wallet_id = case((is_outgoing, Transaction.receiver_wallet_id), else_=Transaction.sender_wallet_id)
 
@@ -50,7 +51,10 @@ def _base_query(wallet_id: int, filters: Filters) -> Select:
             case((is_outgoing, literal("out")), else_=literal("in")).label("direction"),
             other_user.name.label("other_name"),
             other_user.email.label("other_email"),
+            my_line.balance_after_paise.label("balance_after"),
         )
+        # My own ledger line for this transaction: it carries my running balance after it.
+        .join(my_line, (my_line.transaction_id == Transaction.id) & (my_line.wallet_id == wallet_id))
         .join(other_wallet, other_wallet.id == other_wallet_id)
         .outerjoin(other_user, other_user.id == other_wallet.user_id)  # the system wallet has no user
         .where(or_(Transaction.sender_wallet_id == wallet_id, Transaction.receiver_wallet_id == wallet_id))
@@ -89,6 +93,7 @@ def _to_out(row) -> TransactionOut:
         note=txn.note,
         status=txn.status,
         created_at=txn.created_at,
+        balance_after_paise=row.balance_after,
     )
 
 
@@ -150,7 +155,7 @@ def get_transaction_by_id(db: Session, wallet_id: int, txn_id: int) -> Transacti
 
 # ---- CSV export ----
 
-_CSV_HEADER = ["date_ist", "type", "direction", "counterparty", "counterparty_email", "amount_inr", "note", "status", "transaction_id"]
+_CSV_HEADER = ["date_ist", "type", "direction", "counterparty", "counterparty_email", "amount_inr", "balance_after_inr", "note", "status", "transaction_id"]
 
 
 def _csv_safe(value: str | None) -> str:
@@ -194,6 +199,7 @@ def export_csv(wallet_id: int, filters: Filters, batch_size: int = 500) -> Itera
                         _csv_safe(t.counterparty.name),
                         _csv_safe(t.counterparty.email),
                         paise_to_rupees(signed),
+                        paise_to_rupees(t.balance_after_paise),
                         _csv_safe(t.note),
                         t.status,
                         str(t.id),

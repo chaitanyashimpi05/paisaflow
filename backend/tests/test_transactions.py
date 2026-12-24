@@ -144,6 +144,17 @@ def test_extreme_dates_are_a_clean_422_not_a_crash(three_users, query) -> None:
         assert res.status_code == 422 and res.json()["error"]["code"] == "INVALID_DATE_RANGE"
 
 
+def test_each_row_shows_my_running_balance(three_users) -> None:
+    """The passbook column: every row shows the viewer's own balance right after that transaction."""
+    asha, ravi, meera = three_users
+    # Newest first. Asha: +5000 top-up, -100 to Ravi, -200 to Meera.
+    assert [t["balance_after_paise"] for t in _items(asha)] == [4_700_00, 4_900_00, 5_000_00]
+    # Meera received 200 from Asha, then 50 from Ravi: HER balance, not Asha's, on the shared row.
+    assert [t["balance_after_paise"] for t in _items(meera)] == [250_00, 200_00]
+    rows = list(csv.DictReader(io.StringIO(asha.get("/api/transactions/export.csv").text)))
+    assert [r["balance_after_inr"] for r in rows] == ["4700.00", "4900.00", "5000.00"]
+
+
 def test_bad_cursor_and_limits(three_users) -> None:
     asha, _, _ = three_users
     assert asha.get("/api/transactions?cursor=garbage!!").json()["error"]["code"] == "INVALID_CURSOR"
@@ -196,8 +207,10 @@ def test_csv_export_streams_many_rows(make_user, db: Session) -> None:
                     SELECT me.uid, sys.wallet, me.wallet, 1, 'topup', 'bulk-' || g, 'h' FROM me, sys, generate_series(1, 1200) g
                     RETURNING id, sender_wallet_id, receiver_wallet_id
                  )
-            INSERT INTO ledger_entries (transaction_id, wallet_id, amount_paise)
-            SELECT id, sender_wallet_id, -1 FROM t UNION ALL SELECT id, receiver_wallet_id, 1 FROM t
+            INSERT INTO ledger_entries (transaction_id, wallet_id, amount_paise, balance_after_paise)
+            SELECT id, sender_wallet_id, -1, -100000 - row_number() OVER (ORDER BY id) FROM t
+            UNION ALL
+            SELECT id, receiver_wallet_id, 1, 100000 + row_number() OVER (ORDER BY id) FROM t
             """
         )
     )

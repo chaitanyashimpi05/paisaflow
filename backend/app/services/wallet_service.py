@@ -80,10 +80,16 @@ def _lock_wallets(db: Session, *wallet_ids: int) -> dict[int, Wallet]:
 
 
 def _insert_transaction(db: Session, **values: object) -> int | None:
-    """INSERT ... ON CONFLICT DO NOTHING. Returns the new id, or None if this key was taken meanwhile."""
+    """INSERT ... ON CONFLICT DO NOTHING. Returns the new id, or None if this key was taken meanwhile.
+
+    created_at is clock_timestamp() (the time of this INSERT), not the column default now() (the time the
+    DB transaction STARTED). We insert while holding the wallet locks, so clock_timestamp() order is the
+    order money actually moved in. With now(), a transfer that started first but got the lock second
+    would sort before the one it waited for, and the passbook's running balance would look wrong.
+    """
     stmt = (
         insert(Transaction)
-        .values(**values)
+        .values(**values, created_at=func.clock_timestamp())
         .on_conflict_do_nothing(constraint="uq_transactions_user_idem_key")
         .returning(Transaction.id)
     )
@@ -91,13 +97,20 @@ def _insert_transaction(db: Session, **values: object) -> int | None:
 
 
 def _write_ledger(db: Session, txn_id: int, sender: Wallet, receiver: Wallet, amount: int) -> None:
-    """Move the money: two balance changes and two ledger lines that sum to zero."""
+    """Move the money: two balance changes and two ledger lines that sum to zero.
+
+    Both wallets are locked, so the new balances are exactly the running balances after this line.
+    """
     sender.balance_paise -= amount
     receiver.balance_paise += amount
     db.add_all(
         [
-            LedgerEntry(transaction_id=txn_id, wallet_id=sender.id, amount_paise=-amount),
-            LedgerEntry(transaction_id=txn_id, wallet_id=receiver.id, amount_paise=amount),
+            LedgerEntry(
+                transaction_id=txn_id, wallet_id=sender.id, amount_paise=-amount, balance_after_paise=sender.balance_paise
+            ),
+            LedgerEntry(
+                transaction_id=txn_id, wallet_id=receiver.id, amount_paise=amount, balance_after_paise=receiver.balance_paise
+            ),
         ]
     )
     db.flush()  # sends the UPDATEs now, so the CHECK constraint fires here rather than at commit

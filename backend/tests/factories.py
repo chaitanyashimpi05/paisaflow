@@ -48,5 +48,8 @@ def make_transaction(
 
 def add_entries(db: Session, txn: Transaction, *entries: tuple[Wallet, int]) -> None:
     for wallet, amount in entries:
-        db.add(LedgerEntry(transaction_id=txn.id, wallet_id=wallet.id, amount_paise=amount))
+        # These DB-rule tests set balances directly, so the running balance is simply the wallet's balance.
+        db.add(
+            LedgerEntry(transaction_id=txn.id, wallet_id=wallet.id, amount_paise=amount, balance_after_paise=wallet.balance_paise)
+        )
     db.flush()
