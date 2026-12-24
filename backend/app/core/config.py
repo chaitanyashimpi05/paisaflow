@@ -45,16 +45,20 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = ["http://localhost:5173", "http://localhost:8000"]
 
     # --- Rate limits (count, window in seconds) ---
-    # Every login attempt from one IP, whatever the email: stops one machine spraying passwords at many accounts.
-    login_limit_per_ip: int = 30
-    login_window_per_ip_seconds: int = 60
+    # FAILED logins from one IP, whatever the email: stops one machine spraying passwords at many accounts.
+    # Only failures count, and the limit is high, because thousands of real users can share one IP (mobile NAT).
+    login_failure_limit_per_ip: int = 100
+    login_failure_window_per_ip_seconds: int = 60
     # Every login attempt for one (IP, account) pair.
     login_limit_per_ip_and_email: int = 5
     login_window_ip_and_email_seconds: int = 60
-    # FAILED logins for one account from anywhere. Once reached, the account is "under attack": an IP that
-    # has already failed for it is blocked, but a new IP (the real owner on their phone) still gets a try.
+    # FAILED logins for one account from anywhere. At this many, the account is "under attack" (see below).
     login_failure_limit_per_email: int = 10
     login_failure_window_per_email_seconds: int = 15 * 60
+    # While under attack: each IP gets this many attempts for the account (the owner can survive a typo)...
+    login_attack_tries_per_ip: int = 3
+    # ...and the account accepts at most this many attempts in total, from all IPs (bounds a botnet).
+    login_attack_cap_per_email: int = 100
     signup_limit_per_ip: int = 10
     signup_window_per_ip_seconds: int = 60 * 60
 

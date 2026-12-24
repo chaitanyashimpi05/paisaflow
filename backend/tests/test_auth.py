@@ -311,65 +311,105 @@ def behind_proxy(monkeypatch: pytest.MonkeyPatch):
     return settings
 
 
-def test_account_under_attack_blocks_the_attackers_ip(client: TestClient, behind_proxy, monkeypatch) -> None:
-    monkeypatch.setattr(behind_proxy, "login_limit_per_ip_and_email", 1000)  # isolate the per-account rule
+@pytest.fixture
+def under_attack_rules(behind_proxy, monkeypatch: pytest.MonkeyPatch):
+    """Small numbers so the tests stay quick: 3 failures = under attack, 2 tries per IP, 6 in total."""
+    monkeypatch.setattr(behind_proxy, "login_limit_per_ip_and_email", 1000)  # isolate the per-account rules
     monkeypatch.setattr(behind_proxy, "login_failure_limit_per_email", 3)
+    monkeypatch.setattr(behind_proxy, "login_attack_tries_per_ip", 2)
+    monkeypatch.setattr(behind_proxy, "login_attack_cap_per_email", 6)
+    return behind_proxy
+
+
+def _put_under_attack(client: TestClient, email: str) -> None:
+    for i in range(3):
+        assert _login_from(client, f"6.6.6.{i}", email, "guess-12345").status_code == 401
+
+
+def test_under_attack_the_attackers_ip_runs_out_of_tries(client: TestClient, under_attack_rules) -> None:
     signup(client, "target@example.com")
     client.cookies.clear()
+    _put_under_attack(client, "target@example.com")
 
-    for _ in range(3):
-        assert _login_from(client, "6.6.6.6", "target@example.com", "guess-12345").status_code == 401
-    # Account is now "under attack". The attacker's IP is blocked, even with the right password.
-    assert _login_from(client, "6.6.6.6", "target@example.com").status_code == 429
+    codes = [_login_from(client, "6.6.6.0", "target@example.com", "guess-x").status_code for _ in range(3)]
+    assert codes == [401, 401, 429]  # 2 tries, then blocked
 
 
-def test_attacker_cannot_lock_the_real_owner_out(client: TestClient, behind_proxy, monkeypatch) -> None:
-    """Review finding #1: failing on purpose must not stop the owner logging in from their own device."""
-    monkeypatch.setattr(behind_proxy, "login_limit_per_ip_and_email", 1000)
-    monkeypatch.setattr(behind_proxy, "login_failure_limit_per_email", 3)
+def test_attacker_cannot_lock_the_real_owner_out(client: TestClient, under_attack_rules) -> None:
+    """Failing on purpose must not stop the owner logging in from their own device."""
     signup(client, "victim@example.com")
     client.cookies.clear()
-    for _ in range(5):
-        _login_from(client, "6.6.6.6", "victim@example.com", "guess-12345")
+    _put_under_attack(client, "victim@example.com")
 
     assert _login_from(client, "203.0.113.7", "victim@example.com").status_code == 200
 
 
-def test_under_attack_each_new_ip_gets_only_one_guess(client: TestClient, behind_proxy, monkeypatch) -> None:
-    monkeypatch.setattr(behind_proxy, "login_limit_per_ip_and_email", 1000)
-    monkeypatch.setattr(behind_proxy, "login_failure_limit_per_email", 3)
-    for _ in range(3):
-        _login_from(client, "6.6.6.6", "acct@example.com", "guess-12345")
+def test_owner_can_mistype_once_during_an_attack(client: TestClient, under_attack_rules) -> None:
+    """PR #2 review: one typo from the owner's IP must not block them for the rest of the window."""
+    signup(client, "typo@example.com")
+    client.cookies.clear()
+    _put_under_attack(client, "typo@example.com")
 
-    assert _login_from(client, "7.7.7.7", "acct@example.com", "guess-2").status_code == 401  # first try allowed
-    assert _login_from(client, "7.7.7.7", "acct@example.com", "guess-3").status_code == 429  # second blocked
+    assert _login_from(client, "203.0.113.7", "typo@example.com", "oops-typo").status_code == 401
+    assert _login_from(client, "203.0.113.7", "typo@example.com").status_code == 200
+
+
+def test_botnet_with_many_ips_hits_a_total_cap(client: TestClient, under_attack_rules) -> None:
+    """PR #2 review: one guess from each of 10,000 IPs must still be bounded per account."""
+    _put_under_attack(client, "rich@example.com")
+    codes = [_login_from(client, f"10.1.0.{i}", "rich@example.com", "guess-x").status_code for i in range(8)]
+    assert codes.count(401) == 6  # the cap
+    assert codes[6:] == [429, 429]
+
+
+def test_parallel_requests_cannot_slip_past_the_per_ip_tries(under_attack_rules) -> None:
+    """PR #2 review: the under-attack counters must be atomic, not read-then-write."""
+    with TestClient(app, base_url="https://testserver") as setup_client:
+        _put_under_attack(setup_client, "parallel@example.com")
+
+    def attempt(_: int) -> int:
+        with TestClient(app, base_url="https://testserver") as c:
+            return _login_from(c, "8.8.8.8", "parallel@example.com", "guess-x").status_code
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        codes = list(pool.map(attempt, range(6)))
+    assert codes.count(401) == 2 and codes.count(429) == 4
 
 
 def test_one_ip_cannot_spray_passwords_across_many_accounts(client: TestClient, monkeypatch) -> None:
-    """Review finding #2: a per-IP limit that doesn't depend on the email."""
-    monkeypatch.setattr(get_settings(), "login_limit_per_ip", 3)
+    """A per-IP limit on failures that doesn't depend on the email."""
+    monkeypatch.setattr(get_settings(), "login_failure_limit_per_ip", 3)
     for i in range(3):
         assert login(client, f"user{i}@example.com", "Password1!").status_code == 401
     assert login(client, "user99@example.com", "Password1!").status_code == 429
 
 
+def test_many_real_users_behind_one_shared_ip_can_log_in(client: TestClient, monkeypatch) -> None:
+    """PR #2 review: successful logins don't use up the per-IP limit (mobile NAT, office, campus Wi-Fi)."""
+    monkeypatch.setattr(get_settings(), "login_failure_limit_per_ip", 3)
+    for i in range(6):
+        signup(client, f"nat{i}@example.com")
+    client.cookies.clear()
+    assert [login(client, f"nat{i}@example.com").status_code for i in range(6)] == [200] * 6
+
+
 def test_forwarded_for_is_ignored_without_a_trusted_proxy(client: TestClient, monkeypatch) -> None:
     """Otherwise an attacker could dodge the per-IP limit by sending a fake X-Forwarded-For each time."""
-    monkeypatch.setattr(get_settings(), "login_limit_per_ip", 2)
+    monkeypatch.setattr(get_settings(), "login_failure_limit_per_ip", 2)
     codes = [_login_from(client, f"10.0.0.{i}", f"u{i}@example.com", "Password1!").status_code for i in range(3)]
     assert codes == [401, 401, 429]
 
 
 def test_forwarded_for_is_used_behind_a_trusted_proxy(client: TestClient, behind_proxy, monkeypatch) -> None:
-    """Review finding #6: behind a proxy, users must not all share the proxy's IP bucket."""
-    monkeypatch.setattr(behind_proxy, "login_limit_per_ip", 2)
+    """Behind a proxy, users must not all share the proxy's IP bucket."""
+    monkeypatch.setattr(behind_proxy, "login_failure_limit_per_ip", 2)
     codes = [_login_from(client, f"10.0.0.{i}", f"u{i}@example.com", "Password1!").status_code for i in range(3)]
     assert codes == [401, 401, 401]
 
 
 def test_only_the_proxy_added_hop_is_trusted(client: TestClient, behind_proxy, monkeypatch) -> None:
     """With one proxy, the client can prepend fake hops; only the right-most (added by our proxy) counts."""
-    monkeypatch.setattr(behind_proxy, "login_limit_per_ip", 2)
+    monkeypatch.setattr(behind_proxy, "login_failure_limit_per_ip", 2)
     codes = [_login_from(client, f"1.1.1.{i}, 9.9.9.9", f"v{i}@example.com", "Password1!").status_code for i in range(3)]
     assert codes == [401, 401, 429]  # all three really came from 9.9.9.9
 
@@ -380,7 +420,7 @@ def test_failed_attempts_still_count_after_the_request_fails(client: TestClient,
         login(client, "ghost@example.com", "wrong-password-1")
     rows = db.execute(select(RateLimitBucket.key, RateLimitBucket.count)).all()
     counts = {key.split(":")[0]: count for key, count in rows}
-    assert counts == {"login_ip": 3, "login_ip_email": 3, "login_fail_email": 3, "login_fail_ip_email": 3}
+    assert counts == {"login_ip_email": 3, "login_fail_email": 3, "login_fail_ip": 3}
 
 
 def test_old_rate_limit_rows_are_cleaned_up(client: TestClient, db: Session) -> None:

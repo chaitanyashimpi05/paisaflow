@@ -53,21 +53,27 @@ def login(body: LoginRequest, request: Request, response: Response, db: Session 
     ip = client_ip(request)
     pair = rate_limit.rate_key(ip, body.email)
     account = rate_limit.rate_key(body.email)
+    ip_key = rate_limit.rate_key(ip)
+    account_window = s.login_failure_window_per_email_seconds
 
-    # 1. Every attempt counts, BEFORE checking the password (so parallel guesses can't all slip through):
-    #    - per IP, whatever the email: stops one machine trying a few passwords on thousands of accounts
-    #    - per (IP, account)
-    rate_limit.hit("login_ip", rate_limit.rate_key(ip), s.login_limit_per_ip, s.login_window_per_ip_seconds)
+    # 1. Per (IP, account): every attempt counts, atomically, BEFORE the password check.
     rate_limit.hit("login_ip_email", pair, s.login_limit_per_ip_and_email, s.login_window_ip_and_email_seconds)
 
-    # 2. Account under attack? (many FAILED logins from anywhere). Block IPs that already failed for it,
-    #    but let a new IP try: an attacker can't lock the real owner out just by guessing wrong on purpose.
-    window = s.login_failure_window_per_email_seconds
-    if (
-        rate_limit.peek("login_fail_email", account, window) >= s.login_failure_limit_per_email
-        and rate_limit.peek("login_fail_ip_email", pair, window) >= 1
-    ):
-        raise rate_limit.too_many(window)
+    # 2. Per IP, any account: only FAILED logins count (real users behind one shared IP log in fine).
+    #    Checked before and counted after the password check, so a burst of parallel requests can overshoot
+    #    by however many are in flight. Fine for a soft, high limit; the strict limits below are atomic.
+    if rate_limit.peek("login_fail_ip", ip_key, s.login_failure_window_per_ip_seconds) >= s.login_failure_limit_per_ip:
+        raise rate_limit.too_many(s.login_failure_window_per_ip_seconds)
+
+    # 3. Account under attack (many failed logins from anywhere)? Then two stricter limits apply, both
+    #    counted atomically BEFORE the password check, so parallel requests can't slip past:
+    #    - each IP gets a few tries: the owner can mistype and still get in, an attacker's IP can't keep guessing
+    #    - a total cap for the account: even 10,000 botnet IPs get only this many guesses per window
+    #    Known trade-off: an attacker who spends the whole cap can block the account until the window ends.
+    #    Real systems add a CAPTCHA or an email unlock link here.
+    if rate_limit.peek("login_fail_email", account, account_window) >= s.login_failure_limit_per_email:
+        rate_limit.hit("login_attack_email", account, s.login_attack_cap_per_email, account_window)
+        rate_limit.hit("login_attack_ip_email", pair, s.login_attack_tries_per_ip, account_window)
 
     try:
         user, token = auth_service.login(
@@ -80,8 +86,8 @@ def login(body: LoginRequest, request: Request, response: Response, db: Session 
     except AppError as exc:
         if exc.code == "INVALID_CREDENTIALS":
             # Committed in their own transactions, so they stick even though this request fails.
-            rate_limit.record("login_fail_email", account, window)
-            rate_limit.record("login_fail_ip_email", pair, window)
+            rate_limit.record("login_fail_email", account, account_window)
+            rate_limit.record("login_fail_ip", ip_key, s.login_failure_window_per_ip_seconds)
         raise
 
     _start_session(response, token)
