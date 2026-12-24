@@ -25,6 +25,29 @@ class Settings(BaseSettings):
     db_pool_size: int = 10
     db_max_overflow: int = 20
 
+    # --- Sessions ---
+    # Absolute lifetime: a session always dies after this, however active it is.
+    session_absolute_ttl_hours: int = 24 * 7
+    # Idle timeout: a session unused for this long is dead.
+    session_idle_timeout_hours: int = 24
+    # Only write last_seen_at at most this often, so not every request writes to the DB.
+    session_touch_interval_seconds: int = 300
+    # Cookies are Secure (HTTPS only). Browsers treat http://localhost as secure, so local dev still works.
+    cookie_secure: bool = True
+
+    # --- CSRF ---
+    # Browsers send an Origin header on cross-site POSTs. Any origin not listed here is rejected.
+    allowed_origins: list[str] = ["http://localhost:5173", "http://localhost:8000"]
+
+    # --- Rate limits (count, window in seconds) ---
+    login_limit_per_ip_and_email: int = 5
+    login_window_ip_and_email_seconds: int = 60
+    # Per account, across all IPs: stops slow credential stuffing from many machines.
+    login_limit_per_email: int = 10
+    login_window_per_email_seconds: int = 15 * 60
+    signup_limit_per_ip: int = 10
+    signup_window_per_ip_seconds: int = 60 * 60
+
 
 @lru_cache
 def get_settings() -> Settings:

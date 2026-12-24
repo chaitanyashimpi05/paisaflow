@@ -105,5 +105,6 @@ def client() -> Iterator:
 
     from app.main import app
 
-    with TestClient(app) as c:
+    # https:// so the client sends our Secure cookies back, the same as a real browser would.
+    with TestClient(app, base_url="https://testserver") as c:
         yield c
