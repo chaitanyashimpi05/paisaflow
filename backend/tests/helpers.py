@@ -1,6 +1,10 @@
 """Helpers for driving the API like the real frontend does."""
 
+import uuid
+
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.core.cookies import CSRF_COOKIE, CSRF_HEADER
 
@@ -29,3 +33,46 @@ def login(client: TestClient, email: str, password: str = DEFAULT_PASSWORD):
 
 def logout(client: TestClient):
     return client.post("/api/auth/logout", headers=csrf_headers(client))
+
+
+def new_key() -> str:
+    return uuid.uuid4().hex
+
+
+def topup(client: TestClient, amount_paise, key: str | None = None):
+    return client.post(
+        "/api/wallet/topup",
+        json={"amount_paise": amount_paise},
+        headers={**csrf_headers(client), "Idempotency-Key": key or new_key()},
+    )
+
+
+def send(client: TestClient, to_email: str, amount_paise, note: str | None = None, key: str | None = None):
+    body = {"to_email": to_email, "amount_paise": amount_paise}
+    if note is not None:
+        body["note"] = note
+    return client.post(
+        "/api/transfers", json=body, headers={**csrf_headers(client), "Idempotency-Key": key or new_key()}
+    )
+
+
+def balance(client: TestClient) -> int:
+    return client.get("/api/wallet").json()["balance_paise"]
+
+
+def assert_books_balance(db: Session) -> None:
+    """The money invariants, checked straight in the database:
+    - all wallets together (system wallet included) hold exactly 0: money is only moved, never created
+    - all ledger lines sum to 0
+    - every wallet's balance equals the sum of its own ledger lines
+    """
+    db.expire_all()
+    assert db.scalar(text("SELECT COALESCE(SUM(balance_paise), 0) FROM wallets")) == 0
+    assert db.scalar(text("SELECT COALESCE(SUM(amount_paise), 0) FROM ledger_entries")) == 0
+    mismatched = db.scalar(
+        text(
+            "SELECT count(*) FROM wallets w WHERE w.balance_paise <> "
+            "COALESCE((SELECT SUM(le.amount_paise) FROM ledger_entries le WHERE le.wallet_id = w.id), 0)"
+        )
+    )
+    assert mismatched == 0

@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 
-from app.api.routes import auth, health
+from app.api.routes import auth, health, transactions, transfers, wallet
 from app.core.config import get_settings
 from app.core.csrf import csrf_middleware
 from app.core.errors import register_error_handlers
@@ -83,6 +83,9 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.include_router(health.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
+    app.include_router(wallet.router, prefix="/api")
+    app.include_router(transfers.router, prefix="/api")
+    app.include_router(transactions.router, prefix="/api")
     return app
 
 
