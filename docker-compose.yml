@@ -37,7 +37,21 @@ services:
       - ./backend:/app
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
-  # The frontend service is added in phase 5.
+  frontend:
+    image: node:26-alpine
+    working_dir: /app
+    environment:
+      # Vite forwards /api to the backend container, so the browser sees one origin (cookies just work).
+      PAISAFLOW_API: http://backend:8000
+    depends_on:
+      - backend
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      # Keep the container's own node_modules (Linux builds), not the host's.
+      - /app/node_modules
+    command: sh -c "npm ci && npx vite --host 0.0.0.0 --port 5173 --strictPort"
 
 volumes:
   pgdata:

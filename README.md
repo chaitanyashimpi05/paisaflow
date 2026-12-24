@@ -8,7 +8,7 @@ A full-stack digital wallet that uses **demo money only**. There are no real pay
 
 ```powershell
 Copy-Item .env.example .env      # then edit POSTGRES_PASSWORD (letters and digits only)
-docker compose up --build        # API at http://localhost:8000/api/docs
+docker compose up --build        # app at http://localhost:5173, API docs at http://localhost:8000/api/docs
 docker compose run --rm backend pytest   # run the test suite against real Postgres
 ```
 
@@ -26,7 +26,24 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m app.cli make-admin you@example.com  # after signing up: open the admin pages
 ```
 
+Then, in a second terminal, start the web app (needs Node 22 or newer):
+
+```powershell
+cd frontend
+npm install
+npm run dev      # http://localhost:5173 (forwards /api to the backend on :8000)
+npm test         # money formatting tests
+npm run lint; npm run typecheck; npm run build
+```
+
 No API endpoint can create an admin, on purpose. Only someone with access to the server can.
+
+## Frontend notes
+
+- **One origin.** The browser only talks to `localhost:5173`, and Vite forwards `/api` to FastAPI. Cookies need no CORS setup, and the CSRF Origin check sees the app's own origin.
+- **Money is never a float.** Amounts are integer paise end to end. Typed input is parsed as text (`parseRupees`) and shown with Indian grouping (`₹1,25,000.00`) and equal-width digits.
+- **Paying twice is impossible by design.** Each payment attempt gets an `Idempotency-Key`. "Try again" after a dropped connection reuses it, so the server pays at most once.
+- **Passbook running balance.** Each ledger line stores the wallet's balance right after it (`balance_after_paise`), which history shows like a bank passbook. Transactions are timestamped with `clock_timestamp()` while the wallet locks are held, so time order is the true order money moved.
 
 ## Fraud flags
 

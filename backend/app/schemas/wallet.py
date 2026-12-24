@@ -74,6 +74,7 @@ class TransactionOut(BaseModel):
     note: str | None
     status: str
     created_at: datetime
+    balance_after_paise: int  # YOUR balance right after this transaction (the passbook column)
 
 
 class TransactionPage(BaseModel):

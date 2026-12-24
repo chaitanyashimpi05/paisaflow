@@ -65,6 +65,8 @@ def assert_books_balance(db: Session) -> None:
     - all wallets together (system wallet included) hold exactly 0: money is only moved, never created
     - all ledger lines sum to 0
     - every wallet's balance equals the sum of its own ledger lines
+    - every ledger line's stored running balance equals the running sum of that wallet's lines,
+      in the order history shows them (created_at, id)
     """
     db.expire_all()
     assert db.scalar(text("SELECT COALESCE(SUM(balance_paise), 0) FROM wallets")) == 0
@@ -76,3 +78,15 @@ def assert_books_balance(db: Session) -> None:
         )
     )
     assert mismatched == 0
+    wrong_running = db.scalar(
+        text(
+            """
+            SELECT count(*) FROM (
+                SELECT le.balance_after_paise,
+                       SUM(le.amount_paise) OVER (PARTITION BY le.wallet_id ORDER BY t.created_at, t.id) AS running
+                FROM ledger_entries le JOIN transactions t ON t.id = le.transaction_id
+            ) x WHERE x.balance_after_paise <> x.running
+            """
+        )
+    )
+    assert wrong_running == 0, f"{wrong_running} ledger lines show a running balance that doesn't add up"

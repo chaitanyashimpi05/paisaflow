@@ -1,0 +1,162 @@
+@import "tailwindcss";
+
+/* Dark mode follows a class on <html> (set by public/theme-init.js and the theme toggle). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * "Passbook" design tokens. Light = a cool off-white page with navy ink, like a bank passbook.
+ * Dark = deep navy (a colour, not near-black). Each pair is checked for WCAG AA contrast:
+ * body text >= 4.5:1, field borders and focus rings >= 3:1 against their background.
+ */
+:root {
+  --pf-page: #f6f7f4;
+  --pf-raised: #ffffff;
+  --pf-ink: #1c2b5a;
+  --pf-muted: #4a5577;
+  --pf-rule: #d9ddd3;
+  --pf-field: #7c849b;
+  --pf-tint: #e9ecf4;
+  --pf-primary: #1c2b5a;
+  --pf-on-primary: #f6f7f4;
+  --pf-credit: #1f7a4d;
+  --pf-debit: #b4352a;
+  --pf-focus: #2f5bd3;
+  --pf-warn: #7a4f00;
+  --pf-warn-bg: #fbf1dc;
+  --pf-stamp: #1f7a4d;
+}
+
+.dark {
+  --pf-page: #141b2d;
+  --pf-raised: #1a2338;
+  --pf-ink: #e6e9f0;
+  --pf-muted: #a9b1c6;
+  --pf-rule: #2c3650;
+  --pf-field: #6e7894;
+  --pf-tint: #202b45;
+  --pf-primary: #c9d4f5;
+  --pf-on-primary: #141b2d;
+  --pf-credit: #5cc48c;
+  --pf-debit: #f28b7d;
+  --pf-focus: #8fb0ff;
+  --pf-warn: #f2c46b;
+  --pf-warn-bg: #3a2e14;
+  --pf-stamp: #5cc48c;
+}
+
+@theme inline {
+  --color-page: var(--pf-page);
+  --color-raised: var(--pf-raised);
+  --color-ink: var(--pf-ink);
+  --color-muted: var(--pf-muted);
+  --color-rule: var(--pf-rule);
+  --color-field: var(--pf-field);
+  --color-tint: var(--pf-tint);
+  --color-primary: var(--pf-primary);
+  --color-on-primary: var(--pf-on-primary);
+  --color-credit: var(--pf-credit);
+  --color-debit: var(--pf-debit);
+  --color-focus: var(--pf-focus);
+  --color-warn: var(--pf-warn);
+  --color-warn-bg: var(--pf-warn-bg);
+  --color-stamp: var(--pf-stamp);
+}
+
+@theme {
+  /* One UI family (IBM Plex Sans, digits already equal-width) + one display family (Anek Latin,
+     Indian-designed, used narrow for the balance and page titles). Weights: 400 / 500 / 600 only. */
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Anek Latin Variable", "IBM Plex Sans", ui-sans-serif, sans-serif;
+
+  /* Three viewport tokens only (narrow 375 is the floor; these are the two switch points). */
+  --breakpoint-md: 48rem; /* 768px */
+  --breakpoint-xl: 80rem; /* 1280px */
+}
+
+@layer base {
+  html {
+    background: var(--pf-page);
+    color: var(--pf-ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font-size: 1rem;
+    line-height: 1.55;
+    min-height: 100dvh;
+  }
+  h1,
+  h2,
+  h3 {
+    line-height: 1.2;
+    font-weight: 600;
+  }
+  /* One visible focus style everywhere, keyboard only (no ring on mouse click). */
+  :focus-visible {
+    outline: 2px solid var(--pf-focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  ::selection {
+    background: var(--pf-tint);
+  }
+}
+
+@layer components {
+  /* Display numerals: narrow Anek with tabular figures so a changing balance doesn't jitter. */
+  .display-figures {
+    font-family: var(--font-display);
+    font-stretch: 78%;
+    font-weight: 600;
+    font-feature-settings: "tnum" 1;
+    letter-spacing: -0.01em;
+    line-height: 1.1;
+  }
+  .display-title {
+    font-family: var(--font-display);
+    font-stretch: 88%;
+    font-weight: 600;
+    line-height: 1.15;
+  }
+
+  .skeleton {
+    background: var(--pf-tint);
+    border-radius: 4px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .skeleton {
+      animation: skeleton-pulse 1.6s ease-in-out infinite;
+    }
+  }
+
+  /* The one orchestrated moment: the "Paid" stamp pressing onto the passbook entry. */
+  .stamp {
+    transform: rotate(-7deg);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .stamp {
+      animation: stamp-press 420ms cubic-bezier(0.2, 0.9, 0.3, 1) 120ms both;
+    }
+  }
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes stamp-press {
+  0% {
+    opacity: 0;
+    transform: rotate(-7deg) scale(1.7);
+  }
+  55% {
+    opacity: 1;
+    transform: rotate(-7deg) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(-7deg) scale(1);
+  }
+}

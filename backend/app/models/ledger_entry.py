@@ -32,4 +32,7 @@ class LedgerEntry(Base):
     )
     # Signed: negative = money out of this wallet, positive = money in.
     amount_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # The wallet's balance right after this line, like the "Balance" column of a bank passbook.
+    # Safe to store because the ledger is append-only: a line, and so its running balance, never changes.
+    balance_after_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
     created_at: Mapped[datetime] = created_at_column()
