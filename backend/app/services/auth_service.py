@@ -40,8 +40,28 @@ def _create_session(db: Session, user_id: int, user_agent: str | None) -> str:
     return token
 
 
-def signup(db: Session, *, name: str, email: str, password: str, user_agent: str | None) -> tuple[User, str]:
-    """Create the user, their empty wallet and a session, all in ONE database transaction."""
+def _revoke(db: Session, token: str | None) -> int | None:
+    """Mark the session for this cookie value as revoked. Returns its user_id, or None if nothing was revoked."""
+    if not token:
+        return None
+    return db.execute(
+        update(UserSession)
+        .where(UserSession.token_hash == hash_token(token), UserSession.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+        .returning(UserSession.user_id)
+    ).scalar_one_or_none()
+
+
+def signup(
+    db: Session, *, name: str, email: str, password: str, user_agent: str | None, previous_token: str | None = None
+) -> tuple[User, str]:
+    """Create the user, their empty wallet and a session, all in ONE database transaction.
+
+    Known trade-off (kept on purpose): a duplicate email returns 409 EMAIL_TAKEN, which tells the caller
+    the account exists. The "send money by email" flow must reveal whether a recipient exists anyway
+    (like UPI showing the payee's name), and hiding it here properly would need real emails, which a
+    demo app doesn't send. We limit the damage with the per-IP signup rate limit.
+    """
     user = User(name=name, email=email, password_hash=hash_password(password))  # role defaults to 'user'
     db.add(user)
     try:
@@ -55,13 +75,16 @@ def signup(db: Session, *, name: str, email: str, password: str, user_agent: str
         raise
 
     db.add(Wallet(user_id=user.id))
+    _revoke(db, previous_token)  # whoever was logged in on this browser before is logged out properly
     token = _create_session(db, user.id, user_agent)
     db.commit()
     logger.info("signup_succeeded", extra={"fields": {"user_id": user.id}})
     return user, token
 
 
-def login(db: Session, *, email: str, password: str, user_agent: str | None) -> tuple[User, str]:
+def login(
+    db: Session, *, email: str, password: str, user_agent: str | None, previous_token: str | None = None
+) -> tuple[User, str]:
     user = db.scalar(select(User).where(User.email == email))
     if user is None:
         burn_verify_time(password)  # same work as a wrong password, so timing doesn't reveal the email
@@ -74,6 +97,8 @@ def login(db: Session, *, email: str, password: str, user_agent: str | None) -> 
     if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
 
+    # On a shared computer the previous person's session must die, not just get its cookie overwritten.
+    _revoke(db, previous_token)
     # Always a brand-new token on login: an attacker can't plant a session ID beforehand (session fixation).
     token = _create_session(db, user.id, user_agent)
     db.commit()
@@ -83,15 +108,7 @@ def login(db: Session, *, email: str, password: str, user_agent: str | None) -> 
 
 def logout(db: Session, token: str | None) -> None:
     """Revoke the session row in the DB, so the cookie is useless even if someone copied it."""
-    if not token:
-        return
-    result = db.execute(
-        update(UserSession)
-        .where(UserSession.token_hash == hash_token(token), UserSession.revoked_at.is_(None))
-        .values(revoked_at=datetime.now(UTC))
-        .returning(UserSession.user_id)
-    )
-    user_id = result.scalar_one_or_none()
+    user_id = _revoke(db, token)
     db.commit()
     if user_id is not None:
         logger.info("logout", extra={"fields": {"user_id": user_id}})

@@ -25,6 +25,14 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload  # http://localhost:8000/api/docs
 ```
 
+## Security notes and known trade-offs
+
+- **Sessions** live in the database. The browser holds a `__Host-` httpOnly cookie, and the DB stores only a SHA-256 of it. Logout, or logging in as someone else on the same browser, revokes the old session server-side.
+- **CSRF** is stopped by SameSite=Lax cookies, an Origin allowlist, and a double-submit token on every POST/PATCH/DELETE (login included).
+- **Login rate limits** apply per IP, per (IP, account), and to failed logins per account. When an account is under attack, IPs that already failed for it are blocked, but a new IP can still log in, so an attacker can't lock the real owner out.
+- **Trade-off, accepted on purpose:** signup answers `409 EMAIL_TAKEN` for an existing email, which reveals that the account exists. "Send money by email" has to show whether a recipient exists anyway (like UPI showing the payee name), and hiding it properly would need real emails. This is limited by the per-IP signup rate limit.
+- **Behind a proxy**, set `TRUSTED_PROXY_COUNT` so rate limits see real client IPs. Otherwise `X-Forwarded-For` is ignored, because clients can fake it.
+
 ## Project layout
 
 - `backend/` contains FastAPI, SQLAlchemy 2, Alembic and the pytest tests

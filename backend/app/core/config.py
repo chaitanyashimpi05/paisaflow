@@ -32,19 +32,29 @@ class Settings(BaseSettings):
     session_idle_timeout_hours: int = 24
     # Only write last_seen_at at most this often, so not every request writes to the DB.
     session_touch_interval_seconds: int = 300
-    # Cookies are Secure (HTTPS only). Browsers treat http://localhost as secure, so local dev still works.
-    cookie_secure: bool = True
+    # (Cookies are always Secure + __Host- prefixed. Browsers treat http://localhost as secure, so local dev works.)
+
+    # --- Client IP ---
+    # How many reverse proxies (nginx, a load balancer) sit in front of the app.
+    # 0 = clients connect directly: ignore X-Forwarded-For, because anyone can fake that header.
+    # 1 = one proxy: trust the LAST address it added to X-Forwarded-For.
+    trusted_proxy_count: int = 0
 
     # --- CSRF ---
     # Browsers send an Origin header on cross-site POSTs. Any origin not listed here is rejected.
     allowed_origins: list[str] = ["http://localhost:5173", "http://localhost:8000"]
 
     # --- Rate limits (count, window in seconds) ---
+    # Every login attempt from one IP, whatever the email: stops one machine spraying passwords at many accounts.
+    login_limit_per_ip: int = 30
+    login_window_per_ip_seconds: int = 60
+    # Every login attempt for one (IP, account) pair.
     login_limit_per_ip_and_email: int = 5
     login_window_ip_and_email_seconds: int = 60
-    # Per account, across all IPs: stops slow credential stuffing from many machines.
-    login_limit_per_email: int = 10
-    login_window_per_email_seconds: int = 15 * 60
+    # FAILED logins for one account from anywhere. Once reached, the account is "under attack": an IP that
+    # has already failed for it is blocked, but a new IP (the real owner on their phone) still gets a try.
+    login_failure_limit_per_email: int = 10
+    login_failure_window_per_email_seconds: int = 15 * 60
     signup_limit_per_ip: int = 10
     signup_window_per_ip_seconds: int = 60 * 60
 
