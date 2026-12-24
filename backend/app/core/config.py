@@ -67,6 +67,12 @@ class Settings(BaseSettings):
     # Sending also reveals whether an email has an account (404 vs 422), so it needs a limit of its own.
     transfer_limit_per_user: int = 10  # transfer attempts per minute
 
+    # Fraud flags: they never block a transfer, they only queue it for an admin to look at.
+    fraud_velocity_count: int = 5  # this many transfers (including the current one)...
+    fraud_velocity_window_seconds: int = 60  # ...inside this window
+    fraud_large_amount_paise: int = 50_000_00  # ₹50,000
+    fraud_new_receiver_amount_paise: int = 10_000_00  # ₹10,000 to someone you've never paid before
+
     signup_limit_per_ip: int = 10
     signup_window_per_ip_seconds: int = 60 * 60
 

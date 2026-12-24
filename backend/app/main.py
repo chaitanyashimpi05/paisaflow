@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 
-from app.api.routes import auth, health, transactions, transfers, wallet
+from app.api.routes import admin, auth, health, transactions, transfers, wallet
 from app.core.config import get_settings
 from app.core.csrf import csrf_middleware
 from app.core.errors import register_error_handlers
@@ -28,7 +28,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="PaisaFlow API",
-        version="0.2.0",
+        version="0.4.0",
         description="Demo-money digital wallet. No real payments.",
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
@@ -86,6 +86,7 @@ def create_app() -> FastAPI:
     app.include_router(wallet.router, prefix="/api")
     app.include_router(transfers.router, prefix="/api")
     app.include_router(transactions.router, prefix="/api")
+    app.include_router(admin.router, prefix="/api")
     return app
 
 

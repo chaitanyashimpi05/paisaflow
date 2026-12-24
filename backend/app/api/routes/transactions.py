@@ -1,6 +1,4 @@
 from datetime import date
-
-_EARLIEST, _LATEST = date(2000, 1, 1), date(2100, 12, 31)
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -17,6 +15,8 @@ from app.services import transactions_service, wallet_service
 from app.services.transactions_service import Filters
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
+
+_EARLIEST, _LATEST = date(2000, 1, 1), date(2100, 12, 31)
 
 
 def filters_from_query(

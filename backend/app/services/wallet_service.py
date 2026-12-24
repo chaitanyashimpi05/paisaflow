@@ -7,6 +7,7 @@ Every money movement follows the same recipe, inside ONE database transaction (R
   3. Insert the transaction row; ON CONFLICT catches a racing duplicate.
   4. Business checks (balance, daily limit) on the LOCKED rows.
   5. Update both balances and write two ledger entries (-x, +x).     (Rule 3)
+     Transfers then run the fraud rules (flag only, same transaction).
   6. COMMIT. The deferred DB trigger checks the ledger, and the CHECK
      constraint refuses a negative user balance.                      (Rules 3, 4)
 
@@ -24,7 +25,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.money import ist_midnight_utc, today_ist
 from app.models import LedgerEntry, Transaction, User, Wallet
-from app.services import idempotency
+from app.services import fraud_service, idempotency
 
 logger = logging.getLogger("paisaflow.money")
 
@@ -221,8 +222,15 @@ def transfer(
                 details={"balance_paise": balance, "amount_paise": amount_paise},
             )
 
-        # 5 + 6. (Phase 4 adds the fraud checks here, inside the same transaction.)
+        # 5. Move the money.
         _write_ledger(db, txn_id, sender, receiver, amount_paise)
+
+        # 6. Fraud flags, in the SAME transaction: the transfer and its alerts commit together or not at all.
+        fraud_service.check_transfer(
+            db, txn_id=txn_id, sender_wallet_id=sender.id, receiver_wallet_id=receiver.id, amount_paise=amount_paise
+        )
+
+        # 7. COMMIT.
         db.commit()
     except BaseException:
         # Anything unexpected (a bug, the DB going away, Ctrl-C): undo the whole transfer.
