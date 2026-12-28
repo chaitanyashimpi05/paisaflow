@@ -1,0 +1,51 @@
+# A production-like stack: the API without dev tools or auto-reload, and nginx serving the built app.
+#   docker compose -f docker-compose.prod.yml up --build      ->  http://localhost:8080
+# Put HTTPS in front of port 8080 for a real deployment (see docs/DEPLOYMENT.md).
+name: paisaflow-prod
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-paisaflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-paisaflow}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-paisaflow}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-paisaflow}
+      APP_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # nginx is the one proxy in front of the API: trust the address it adds, and nothing before it.
+      TRUSTED_PROXY_COUNT: "1"
+      # The site's public origin(s), as a JSON list. Requests from anywhere else are refused (CSRF).
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-["http://localhost:8080"]}
+    depends_on:
+      db:
+        condition: service_healthy
+    # Migrations first; then two worker processes (the rate limits and locks live in Postgres, so they
+    # hold across workers).
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
