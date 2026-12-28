@@ -79,7 +79,7 @@ This setup was checked against a real database. As `paisaflow_app`:
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build
-curl -fsS https://your-domain/api/health/ready     # {"status":"ok"} once the DB is reachable and migrated
+curl -fsS https://your-domain/api/health/ready     # {"status":"ready"} once the DB is reachable and migrated
 ```
 
 - `/api/health`: the process is up (liveness).

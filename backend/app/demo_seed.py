@@ -252,6 +252,10 @@ def seed_demo(db: Session, *, password: str | None = None, rng_seed: int = 2026)
         system_id = wallet_service.system_wallet_id(db)
         locked = wallet_service._lock_wallets(db, system_id, *(w.id for w in wallet_rows.values()))
         wallets = {email: locked[w.id] for email, w in wallet_rows.items()}
+        # Checked again now that the system wallet is locked: a top-up that committed after the first check
+        # would sit between the back-dated rows and break the running balances.
+        if db.scalar(select(func.count()).select_from(Transaction)):
+            raise SeedError("Someone added money while the demo data was being prepared. Nothing was saved; seed a fresh database.")
 
         # 3. The past month, then reconcile before committing anything.
         _insert_history(db, _plan_history(random.Random(rng_seed), today), users, wallets, locked[system_id])
