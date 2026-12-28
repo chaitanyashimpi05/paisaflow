@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { PageHeader } from "../components/AppShell";
 import { Button, buttonClass } from "../components/Button";
-import { Banner, ErrorState, Skeleton } from "../components/Feedback";
+import { Banner, EmptyState, ErrorState, Skeleton } from "../components/Feedback";
 import { TextField, checkAll, useField } from "../components/Field";
 import { Money } from "../components/Money";
 import { ApiError, newIdempotencyKey } from "../lib/api";
@@ -58,7 +58,7 @@ export function SendPage() {
     v.trim() === "" ? "Enter the email of the person you're paying." : EMAIL_RE.test(v.trim()) ? null : "Enter an email address like name@example.com.",
   );
   const amount = useField((v) => {
-    const basic = amountProblem(v, MAX_TRANSFER, `${formatPaise(MAX_TRANSFER)} (the most for one payment)`);
+    const basic = amountProblem(v, MAX_TRANSFER, `One payment can be up to ${formatPaise(MAX_TRANSFER)}.`);
     if (basic) return basic;
     const parsed = parseRupees(v);
     return parsed.ok && parsed.paise > balance ? `That's more than your balance of ${formatPaise(balance)}.` : null;
@@ -156,9 +156,22 @@ export function SendPage() {
           <Skeleton className="h-72 w-full" />
         ) : wallet.isError ? (
           <ErrorState error={wallet.error} onRetry={() => wallet.refetch()} what="your balance" />
+        ) : balance === 0 ? (
+          // A form that can't succeed is a dead end: point to the one thing that helps.
+          <EmptyState
+            level={2}
+            title="Nothing to send yet"
+            body="Your balance is ₹0.00. Add some demo money first, then come back here to send it."
+            action={
+              <Link to="/add-money" className={buttonClass("primary")}>
+                Add money
+              </Link>
+            }
+          />
         ) : (
           <form noValidate onSubmit={toReview} className="space-y-6">
-            <TextField label="Their email" field={email} type="email" autoComplete="email" inputMode="email" spellCheck={false} />
+            {/* Not autoComplete="email": that means "your own email", and the browser would offer it here. */}
+            <TextField label="Their email" field={email} type="email" autoComplete="off" inputMode="email" spellCheck={false} />
             <TextField
               label="Amount"
               field={amount}
@@ -227,9 +240,10 @@ export function SendPage() {
               Sent <Money paise={paid.amount_paise} /> to {paid.counterparty.name}
             </span>
           </StepHeading>
-          {/* The passbook entry, with the cashier's stamp pressed onto it. */}
+          {/* The passbook entry, with the cashier's stamp pressed onto it: beside the details from 768px,
+              under them on phones, where a column kept free for it would squeeze the date and note. */}
           <div className="relative mt-6 overflow-hidden border-y-2 border-ink py-5">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 pr-28">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 md:pr-32">
               <dt className="text-muted">Date</dt>
               <dd>{formatDateTime(paid.created_at)}</dd>
               <dt className="text-muted">To</dt>
@@ -250,7 +264,7 @@ export function SendPage() {
               )}
             </dl>
             <div
-              className="stamp pointer-events-none absolute top-1/2 right-3 -mt-9 flex h-[4.5rem] w-24 flex-col items-center justify-center rounded-md border-[3px] border-double border-stamp text-stamp md:right-6"
+              className="stamp pointer-events-none mt-4 mr-3 ml-auto flex h-[4.5rem] w-24 flex-col items-center justify-center rounded-md border-[3px] border-double border-stamp text-stamp md:absolute md:top-1/2 md:right-6 md:mr-0 md:-mt-9"
               aria-hidden="true"
             >
               <span className="display-title text-2xl tracking-wide uppercase">Paid</span>

@@ -8,6 +8,7 @@ import { ThemeToggle } from "../components/ThemeToggle";
 import { ApiError, api } from "../lib/api";
 import { minutesFromSeconds } from "../lib/format";
 import { queryClient } from "../lib/queries";
+import { usePageTitle } from "../lib/title";
 import type { User } from "../lib/types";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -17,6 +18,7 @@ const validateEmail = (v: string) =>
 
 /** Pattern: Form page. One narrow column, the form is the whole job of the page. */
 function AuthLayout({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
+  usePageTitle(title);
   return (
     <div className="min-h-dvh">
       <header className="mx-auto flex max-w-[80rem] items-center gap-3 px-4 py-3 md:px-8">
@@ -81,7 +83,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthLayout title="Log in" intro="Your demo wallet, with pretend money only. No bank details, ever.">
+    <AuthLayout title="Log in" intro="Your demo wallet. Demo money only, and never any bank details.">
       <form noValidate onSubmit={submit} className="space-y-5">
         {problem && <Banner>{problem}</Banner>}
         <TextField label="Email" field={email} type="email" autoComplete="email" inputMode="email" spellCheck={false} />
@@ -132,7 +134,7 @@ export function SignupPage() {
   }
 
   return (
-    <AuthLayout title="Create your account" intro="You'll get a wallet with pretend money to add, send and track. Nothing here is real money.">
+    <AuthLayout title="Create your account" intro="You'll get a wallet of demo money to add, send and track. None of it is real.">
       <form noValidate onSubmit={submit} className="space-y-5">
         {problem && <Banner>{problem}</Banner>}
         <TextField label="Full name" field={name} autoComplete="name" maxLength={100} hint="Shown to people who send you money." />

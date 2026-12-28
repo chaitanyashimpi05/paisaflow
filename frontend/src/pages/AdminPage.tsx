@@ -49,7 +49,8 @@ function Stats() {
           </Banner>
         )}
       </div>
-      <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-5">
+      {/* Five across only from 1280px: at 768px a figure like ₹2,40,000.00 doesn't fit a fifth of the row. */}
+      <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-3 xl:grid-cols-5">
         {figures.map(([label, value]) => (
           <div key={label}>
             <dt className="text-sm text-muted">{label}</dt>
@@ -81,12 +82,17 @@ function AlertRow({ alert }: { alert: FraudAlert }) {
     }
   }
 
+  // Reason and amount share the top line; the details get the full width below, and on phones the
+  // action goes underneath them instead of squeezing them into a narrow column.
   return (
     <li className="border-b border-rule py-4">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0 flex-1">
-          <p className="font-medium">{REASONS[alert.reason]}</p>
-          <p className="mt-1 break-words">
+      <div className="flex items-baseline justify-between gap-4">
+        <p className="font-medium">{REASONS[alert.reason]}</p>
+        <Money paise={t.amount_paise} className="text-lg font-medium" />
+      </div>
+      <div className="mt-1 flex flex-col gap-3 md:flex-row md:items-end md:justify-between md:gap-6">
+        <div className="min-w-0">
+          <p className="break-words">
             {t.sender.name} <span className="text-muted">({t.sender.email})</span> paid {t.receiver.name}{" "}
             <span className="text-muted">({t.receiver.email})</span>
           </p>
@@ -95,14 +101,13 @@ function AlertRow({ alert }: { alert: FraudAlert }) {
             {t.note ? `, note: “${t.note}”` : ""}
           </p>
         </div>
-        <div className="flex flex-col items-end gap-2">
-          <Money paise={t.amount_paise} className="text-lg font-medium" />
+        <div className="shrink-0">
           {alert.status === "open" ? (
             <Button variant="secondary" loading={review.isPending} loadingLabel="Saving…" onClick={markReviewed}>
               Mark reviewed
             </Button>
           ) : (
-            <p className="text-right text-sm text-muted">
+            <p className="text-sm text-muted md:text-right">
               Reviewed by {alert.reviewed_by?.name ?? "an admin"}
               <br />
               {alert.reviewed_at && formatDateTime(alert.reviewed_at)}

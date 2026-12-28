@@ -33,6 +33,6 @@ def find_previous(db: Session, user_id: int, key: str, req_hash: str) -> Transac
         raise AppError(
             409,
             "IDEMPOTENCY_KEY_REUSED",
-            "This request ID was already used for a different payment. Start a new payment instead.",
+            "This payment was already sent with different details. Start a new payment instead.",
         )
     return existing

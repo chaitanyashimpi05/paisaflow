@@ -7,17 +7,22 @@ import { Money } from "../components/Money";
 import { Passbook, PassbookSkeleton } from "../components/Passbook";
 import { firstName } from "../lib/format";
 import { useMe, useSummary, useTransactions, useWallet } from "../lib/queries";
+import { usePageTitle } from "../lib/title";
 
 // The chart library is large, so it loads only when the dashboard needs it.
 const FlowChart = lazy(() => import("../components/FlowChart").then((m) => ({ default: m.FlowChart })));
 
 /** Pattern: Dashboard. The balance leads; the chart and the latest passbook lines follow. */
 export function DashboardPage() {
+  usePageTitle("Home");
   const { data: me } = useMe();
   const wallet = useWallet();
   const summary = useSummary(30);
   const recent = useTransactions({}, 5);
   const items = recent.data?.pages[0]?.items ?? [];
+  // With nothing to send, adding money is the only useful next step, so it leads.
+  const nothingToSend = wallet.data?.balance_paise === 0;
+  const quiet = summary.data?.every((d) => d.money_in_paise === 0 && d.money_out_paise === 0) ?? false;
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -38,17 +43,30 @@ export function DashboardPage() {
               <Money paise={wallet.data.balance_paise} />
             </p>
             <p className="mt-2 text-sm text-muted">
-              Added today <Money paise={wallet.data.topped_up_today_paise} /> of <Money paise={wallet.data.topup_daily_limit_paise} />
+              Added today: <Money paise={wallet.data.topped_up_today_paise} /> of your <Money paise={wallet.data.topup_daily_limit_paise} /> daily limit
             </p>
           </>
         )}
         <div className="mt-6 flex flex-wrap gap-3">
-          <Link to="/send" className={buttonClass("primary")}>
-            Send money
-          </Link>
-          <Link to="/add-money" className={buttonClass("secondary")}>
-            Add money
-          </Link>
+          {nothingToSend ? (
+            <>
+              <Link to="/add-money" className={buttonClass("primary")}>
+                Add money
+              </Link>
+              <Link to="/send" className={buttonClass("secondary")}>
+                Send money
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link to="/send" className={buttonClass("primary")}>
+                Send money
+              </Link>
+              <Link to="/add-money" className={buttonClass("secondary")}>
+                Add money
+              </Link>
+            </>
+          )}
         </div>
       </section>
 
@@ -61,6 +79,9 @@ export function DashboardPage() {
             <Skeleton className="h-56 w-full" />
           ) : summary.isError ? (
             <ErrorState error={summary.error} onRetry={() => summary.refetch()} what="the chart" />
+          ) : quiet ? (
+            // An all-zero chart is just an axis reading ₹0 ₹0 ₹0: say it in words instead.
+            <p className="max-w-prose py-6 text-muted">No money came in or went out in the last 30 days. Once you add or send some, each day shows up here as a bar.</p>
           ) : (
             <Suspense fallback={<Skeleton className="h-56 w-full" />}>
               <FlowChart days={summary.data} />
@@ -90,7 +111,8 @@ export function DashboardPage() {
               title="No transactions yet"
               body="Add some demo money to your wallet, then send a little to a friend. Every payment shows up here like a passbook line."
               action={
-                <Link to="/add-money" className={buttonClass("primary")}>
+                // Secondary: the balance section above already leads with Add money as the main action.
+                <Link to="/add-money" className={buttonClass("secondary")}>
                   Add money
                 </Link>
               }

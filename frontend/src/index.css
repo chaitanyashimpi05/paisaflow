@@ -97,6 +97,11 @@
     outline-offset: 2px;
     border-radius: 4px;
   }
+  /* Headings and the main area take focus only from script (to announce a new page or step), never from
+     Tab, so they get no focus ring: there is nothing to operate on them. */
+  [tabindex="-1"]:focus-visible {
+    outline: none;
+  }
   ::selection {
     background: var(--pf-tint);
   }

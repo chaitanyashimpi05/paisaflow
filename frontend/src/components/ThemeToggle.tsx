@@ -10,7 +10,7 @@ export function ThemeToggle() {
   return (
     <button
       type="button"
-      className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md text-ink hover:bg-tint"
+      className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink hover:bg-tint"
       aria-label={label}
       title={label}
       onClick={() => {
