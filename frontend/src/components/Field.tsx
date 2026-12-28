@@ -1,16 +1,20 @@
-import { useCallback, useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 
 /**
  * Blur-first validation:
  * - typing in a fresh field never shows an error;
  * - leaving the field (blur) checks it;
- * - focusing or typing into a field with an error clears the error straight away;
+ * - when the person focuses or types into a field with an error, the error clears straight away;
  * - submit checks every field and moves focus to the first problem (the button is never disabled).
+ *   That focus comes from the form, not the person, so it keeps the error it is pointing at.
  */
 export function useField(validate: (value: string) => string | null, initial = "") {
   const id = useId();
   const [value, setValue] = useState(initial);
   const [error, setError] = useState<string | null>(null);
+  // True only while focus() runs. Without it, "type a bad value, click Send" showed nothing at all:
+  // leaving the field showed the error, then submit focused the field and the focus wiped it.
+  const formIsFocusing = useRef(false);
 
   const check = useCallback((): boolean => {
     const message = validate(value);
@@ -20,8 +24,12 @@ export function useField(validate: (value: string) => string | null, initial = "
 
   const focus = useCallback(() => {
     const el = document.getElementById(id);
-    el?.focus();
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (!el) return;
+    formIsFocusing.current = true;
+    el.focus(); // fires onFocus synchronously
+    formIsFocusing.current = false;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    el.scrollIntoView?.({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
   }, [id]);
 
   return {
@@ -41,7 +49,7 @@ export function useField(validate: (value: string) => string | null, initial = "
       },
       onBlur: () => setError(validate(value)),
       onFocus: () => {
-        if (error) setError(null);
+        if (error && !formIsFocusing.current) setError(null);
       },
     },
   };
@@ -72,11 +80,13 @@ export function TextField({ label, field, hint, prefix, multiline, className = "
   const messageId = `${field.id}-msg`;
   const invalid = field.error !== null;
   const described = hint || invalid ? messageId : undefined;
+  // The 1px edge is an inset ring, not a border, so it is drawn inside the box: the input itself can then
+  // fill the whole 44px, and a tap anywhere on the box lands on it (a border would sit outside the input).
   const boxClass =
-    "flex min-h-11 w-full items-center rounded-md border bg-raised text-ink transition-colors " +
+    "flex min-h-11 w-full items-center rounded-md bg-raised text-ink ring-1 ring-inset " +
     "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus " +
-    (invalid ? "border-debit" : "border-field");
-  const inputClass = "w-full min-w-0 bg-transparent px-3 py-2 text-base outline-none placeholder:text-muted";
+    (invalid ? "ring-debit" : "ring-field");
+  const inputClass = "min-h-11 w-full min-w-0 self-stretch bg-transparent px-3 py-2 text-base outline-none placeholder:text-muted";
 
   return (
     <div className={className}>

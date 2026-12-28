@@ -13,7 +13,8 @@ import type { Transaction } from "../lib/types";
 
 const QUICK_AMOUNTS = [500_00, 2_000_00, 10_000_00];
 
-export function amountProblem(value: string, maxPaise: number, maxLabel: string): string | null {
+/** tooLarge: what to say when the amount is over maxPaise, e.g. "You can add up to ₹500.00 more today." */
+export function amountProblem(value: string, maxPaise: number, tooLarge: string): string | null {
   const parsed = parseRupees(value);
   if (!parsed.ok) {
     return {
@@ -21,10 +22,10 @@ export function amountProblem(value: string, maxPaise: number, maxLabel: string)
       format: "Enter an amount in rupees, like 1,250 or 1250.50.",
       decimals: "Use at most 2 digits after the decimal point.",
       zero: "Enter an amount above ₹0.",
-      too_large: `Enter ${maxLabel} or less.`,
+      too_large: tooLarge,
     }[parsed.reason];
   }
-  if (parsed.paise > maxPaise) return `Enter ${maxLabel} or less.`;
+  if (parsed.paise > maxPaise) return tooLarge;
   return null;
 }
 
@@ -36,7 +37,7 @@ export function AddMoneyPage() {
   const amount = useField((v) =>
     remaining === 0 && v.trim() !== ""
       ? "You've reached today's limit. You can add more tomorrow."
-      : amountProblem(v, remaining, `${formatPaise(remaining)} (what's left of today's limit)`),
+      : amountProblem(v, remaining, `You can add up to ${formatPaise(remaining)} more today.`),
   );
   const [done, setDone] = useState<Transaction | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -73,8 +74,14 @@ export function AddMoneyPage() {
 
   return (
     <div className="mx-auto max-w-xl">
-      <PageHeader title="Add money" />
-      <p className="-mt-4 mb-8 text-muted">This is pretend money for trying PaisaFlow. It can't be paid out or sent to a bank.</p>
+      <PageHeader title="Add money">
+        {wallet.data && (
+          <p className="text-muted">
+            Balance <Money paise={wallet.data.balance_paise} className="text-ink" />
+          </p>
+        )}
+      </PageHeader>
+      <p className="-mt-4 mb-8 text-muted">This is demo money for trying PaisaFlow. It can't be paid out or sent to a bank.</p>
 
       {wallet.isPending ? (
         <Skeleton className="h-40 w-full" />
@@ -121,7 +128,7 @@ export function AddMoneyPage() {
                     amount.setError(null);
                   }}
                 >
-                  {formatPaise(p)}
+                  {formatPaise(p).replace(/\.00$/, "") /* whole rupees: "₹2,000" reads faster than "₹2,000.00" */}
                 </button>
               ))}
             </div>
@@ -134,9 +141,6 @@ export function AddMoneyPage() {
             <Link to="/" className={buttonClass("ghost")}>
               Cancel
             </Link>
-            <span className="text-sm text-muted">
-              Balance <Money paise={wallet.data.balance_paise} />
-            </span>
           </div>
         </form>
       )}

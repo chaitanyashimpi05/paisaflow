@@ -20,6 +20,11 @@ export function formatDateTime(iso: string): string {
   return `${dayMonthYear.format(d)}, ${time.format(d)}`;
 }
 
+/** "3:05 pm" */
+export function formatTime(iso: string): string {
+  return time.format(new Date(iso));
+}
+
 /** A YYYY-MM-DD summary day (already in India time) -> "24 Dec". */
 export function formatSummaryDay(day: string): string {
   return dayMonth.format(new Date(`${day}T12:00:00+05:30`));

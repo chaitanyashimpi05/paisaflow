@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { api } from "../lib/api";
 import { queryClient, useMe } from "../lib/queries";
+import { usePageTitle } from "../lib/title";
 import { DemoBadge } from "./Feedback";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -13,9 +14,10 @@ const links = [
   { to: "/history", label: "History" },
 ];
 
+// Tighter between 768 and 1279px, so the admin's five links still fit on one line at 768px.
 function navClass({ isActive }: { isActive: boolean }): string {
   return (
-    "inline-flex min-h-11 items-center rounded-md px-3 text-base " +
+    "inline-flex min-h-11 items-center whitespace-nowrap rounded-md px-3 text-base md:px-2 xl:px-3 " +
     (isActive ? "font-medium text-ink underline decoration-2 underline-offset-8" : "text-muted hover:text-ink")
   );
 }
@@ -32,14 +34,36 @@ export function AppShell() {
   const mainRef = useRef<HTMLElement>(null);
   const all = me?.role === "admin" ? [...links, { to: "/admin", label: "Admin" }] : links;
 
-  // After navigating inside the app, move focus to the new page so keyboard and screen-reader users
-  // start at its top. Not on the first load: there the browser's normal order (Skip link, then nav) applies.
+  // After navigating inside the app, move focus to the new page's heading, so a screen reader says which
+  // page this is ("History, heading level 1") and Tab continues from the top of it. Not on the first
+  // load: there the browser's normal order (Skip link, then nav) applies.
   const firstPath = useRef(location.pathname);
   useEffect(() => {
     if (location.pathname === firstPath.current) return;
     firstPath.current = "";
-    mainRef.current?.focus({ preventScroll: true });
+    const main = mainRef.current;
+    if (!main) return;
     window.scrollTo({ top: 0 });
+    const focusHeading = (): boolean => {
+      const heading = main.querySelector<HTMLElement>("h1");
+      if (!heading) return false;
+      heading.tabIndex = -1; // focusable by script only, never a Tab stop
+      heading.focus({ preventScroll: true });
+      return true;
+    };
+    if (focusHeading()) return;
+    // A page that is still loading (the admin page's code is fetched on first visit) has no heading yet:
+    // hold focus on the main area and move it to the heading once it appears, unless the user moved on.
+    main.focus({ preventScroll: true });
+    const observer = new MutationObserver(() => {
+      if (document.activeElement !== main || focusHeading()) observer.disconnect();
+    });
+    observer.observe(main, { childList: true, subtree: true });
+    const giveUp = window.setTimeout(() => observer.disconnect(), 5000);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(giveUp);
+    };
   }, [location.pathname]);
 
   useEffect(() => {
@@ -70,12 +94,12 @@ export function AppShell() {
         Skip to content
       </a>
       <header className="border-b border-rule">
-        <div className="mx-auto flex max-w-[80rem] items-center gap-2 px-4 py-2 md:gap-4 md:px-8">
-          <Link to="/" className="display-title mr-1 text-2xl text-ink">
+        <div className="mx-auto flex max-w-[80rem] items-center gap-2 px-4 py-2 md:gap-3 md:px-8 xl:gap-4">
+          <Link to="/" className="display-title inline-flex min-h-11 shrink-0 items-center text-2xl whitespace-nowrap text-ink">
             PaisaFlow
           </Link>
           <DemoBadge />
-          <nav aria-label="Main" className="ml-4 hidden md:block">
+          <nav aria-label="Main" className="hidden md:ml-1 md:block xl:ml-4">
             <ul className="flex gap-1">
               {all.map((l) => (
                 <li key={l.to}>
@@ -88,8 +112,12 @@ export function AppShell() {
           </nav>
           <div className="ml-auto flex items-center gap-1">
             <ThemeToggle />
-            <span className="hidden text-sm text-muted xl:inline">{me?.email}</span>
-            <button type="button" onClick={logOut} className="hidden min-h-11 cursor-pointer rounded-md px-3 text-base text-muted hover:bg-tint hover:text-ink md:inline-flex md:items-center">
+            <span className="hidden px-2 text-sm text-muted xl:inline">{me?.email}</span>
+            <button
+              type="button"
+              onClick={logOut}
+              className="hidden min-h-11 shrink-0 cursor-pointer rounded-md px-3 text-base whitespace-nowrap text-muted hover:bg-tint hover:text-ink md:inline-flex md:items-center md:px-2 xl:px-3"
+            >
               Log out
             </button>
             <button
@@ -140,6 +168,7 @@ export function AppShell() {
 
 /** Page heading + optional right-aligned actions. The h1 is the only display-face title on a page. */
 export function PageHeader({ title, children }: { title: string; children?: React.ReactNode }) {
+  usePageTitle(title);
   return (
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <h1 className="display-title text-4xl">{title}</h1>

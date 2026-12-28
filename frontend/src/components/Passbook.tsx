@@ -1,4 +1,4 @@
-import { formatDay, formatDateTime } from "../lib/format";
+import { formatDay, formatTime } from "../lib/format";
 import type { Transaction } from "../lib/types";
 import { Money } from "./Money";
 import { Skeleton } from "./Feedback";
@@ -12,7 +12,8 @@ function details(t: Transaction): { title: string; sub: string | null } {
 /**
  * The signature of the design: history as passbook lines. Wide screens get four columns
  * (Date, Details, Amount, Balance); at 375px the date tucks under the details and the
- * balance under the amount, so nothing scrolls sideways.
+ * balance under the amount, so nothing scrolls sideways. The time is always on screen,
+ * never only in a hover tooltip that touch and keyboard users can't open.
  */
 export function Passbook({ items, caption }: { items: Transaction[]; caption: string }) {
   return (
@@ -41,20 +42,21 @@ export function Passbook({ items, caption }: { items: Transaction[]; caption: st
           return (
             <tr key={t.id} className="border-b border-rule align-baseline">
               <td className="hidden py-3 pr-4 whitespace-nowrap text-muted md:table-cell">
-                <time dateTime={t.created_at} title={formatDateTime(t.created_at)}>
-                  {formatDay(t.created_at)}
+                <time dateTime={t.created_at}>
+                  <span className="block">{formatDay(t.created_at)}</span>
+                  <span className="block text-sm">{formatTime(t.created_at)}</span>
                 </time>
               </td>
               <td className="py-3 pr-4">
                 <span className="block">{d.title}</span>
                 {d.sub && <span className="block text-sm text-muted break-words">{d.sub}</span>}
                 <time dateTime={t.created_at} className="block text-sm text-muted md:hidden">
-                  {formatDay(t.created_at)}
+                  {formatDay(t.created_at)}, {formatTime(t.created_at)}
                 </time>
               </td>
               <td className="py-3 pr-0 text-right md:pr-4">
                 <Money paise={signed} variant="signed" />
-                <span className="block text-sm text-muted md:hidden">
+                <span className="block text-sm whitespace-nowrap text-muted md:hidden">
                   Bal <Money paise={t.balance_after_paise} />
                 </span>
               </td>

@@ -7,11 +7,15 @@ export function Skeleton({ className = "" }: { className?: string }) {
   return <div className={`skeleton ${className}`} aria-hidden="true" />;
 }
 
-/** Empty views always say what belongs here, why it's useful, and offer one action. */
-export function EmptyState({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
+/**
+ * Empty views always say what belongs here, why it's useful, and offer one action.
+ * level: h2 directly under a page's h1, h3 inside a section that already has an h2 (no skipped levels).
+ */
+export function EmptyState({ title, body, action, level = 3 }: { title: string; body: string; action?: ReactNode; level?: 2 | 3 }) {
+  const Heading = level === 2 ? "h2" : "h3";
   return (
     <div className="py-10">
-      <h3 className="text-lg font-semibold">{title}</h3>
+      <Heading className="text-lg font-semibold">{title}</Heading>
       <p className="mt-1 max-w-prose text-muted">{body}</p>
       {action && <div className="mt-4 flex flex-wrap gap-2">{action}</div>}
     </div>
@@ -43,9 +47,8 @@ export function ErrorState({ error, onRetry, what = "this" }: { error: unknown; 
   const details = error instanceof ApiError ? error.supportText() : JSON.stringify({ error: String(error), page: location.pathname });
   return (
     <Banner>
-      <p>
-        We couldn't load {what}. {messageFor(error)}
-      </p>
+      <p className="font-medium">Couldn't load {what}</p>
+      <p className="mt-1">{messageFor(error)}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         {onRetry && (
           <Button variant="secondary" onClick={onRetry}>
@@ -68,8 +71,8 @@ export function ErrorState({ error, onRetry, what = "this" }: { error: unknown; 
 export function DemoBadge() {
   return (
     <span
-      className="inline-flex items-center rounded-full border border-field px-2 py-0.5 text-xs font-medium text-muted"
-      title="Pretend money for trying PaisaFlow. It can't be paid out or sent to a bank."
+      className="inline-flex shrink-0 items-center rounded-full border border-field px-2 py-0.5 text-xs font-medium whitespace-nowrap text-muted"
+      title="Demo money for trying PaisaFlow. It can't be paid out or sent to a bank."
     >
       Demo money
     </span>

@@ -51,6 +51,54 @@ export function parseRupees(input: string): ParseResult {
   return { ok: true, paise };
 }
 
+// Smallest first: thousand, lakh, crore.
+const COMPACT_UNITS: [number, string][] = [
+  [1_000, "K"],
+  [1_00_000, "L"],
+  [1_00_00_000, "Cr"],
+];
+
+/**
+ * Short labels for chart axes: ₹950, ₹45K, ₹1.2L, ₹1.5Cr (Indian lakh and crore), rounded to one decimal.
+ * The unit is the largest one the amount reaches, unless rounding carries it into the next one:
+ * ₹99,960 is "₹1L", never "₹100K".
+ */
+export function compactRupees(paise: number): string {
+  const rupees = Math.round(paise / 100);
+  let pick: [number, string] | undefined;
+  let next: [number, string] | undefined;
+  for (const [i, unit] of COMPACT_UNITS.entries()) {
+    if (rupees >= unit[0]) {
+      pick = unit;
+      next = COMPACT_UNITS[i + 1];
+    }
+  }
+  if (!pick) return `₹${groupIndian(String(rupees))}`;
+  let [size, suffix] = pick;
+  let tenths = Math.round((rupees * 10) / size);
+  if (next && tenths * size >= next[0] * 10) {
+    [size, suffix] = next;
+    tenths = Math.round((rupees * 10) / size);
+  }
+  return `₹${Math.floor(tenths / 10)}${tenths % 10 ? `.${tenths % 10}` : ""}${suffix}`;
+}
+
+/**
+ * Lines for a chart axis that runs from the biggest day of money out (below zero) to the biggest day of
+ * money in (above zero): about four steps of ₹1, 2 or 5 times a power of ten, so the labels read ₹10K,
+ * ₹20K rather than ₹11.5K. Takes and returns paise.
+ */
+export function axisTicks(maxInPaise: number, maxOutPaise: number): number[] {
+  const rough = Math.max((maxInPaise + maxOutPaise) / 100 / 4, 1); // rupees per step, before rounding
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = 100 * power * ([1, 2, 5].find((m) => rough <= m * power) ?? 10);
+  const bottom = Math.ceil(maxOutPaise / step) * step;
+  const top = Math.ceil(maxInPaise / step) * step;
+  const ticks: number[] = [];
+  for (let t = -bottom; t <= top; t += step) ticks.push(t === 0 ? 0 : t); // never -0
+  return ticks;
+}
+
 /** For a screen reader: "₹1,250.50" reads fine, but "−₹500.00" should be "minus ₹500.00". */
 export function spokenPaise(paise: number): string {
   return paise < 0 ? `minus ${formatPaise(-paise)}` : formatPaise(paise);
