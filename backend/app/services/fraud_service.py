@@ -27,7 +27,8 @@ def check_transfer(db: Session, *, txn_id: int, sender_wallet_id: int, receiver_
 
     # velocity: lots of transfers in a short time (typical of a stolen account being emptied).
     # The count includes this transfer, which is already inserted. now() is the start time of the DB
-    # transaction, the same value this transfer's created_at got. The sender's wallet is locked, so two
+    # transaction; this transfer's created_at (clock_timestamp(), taken later in the same transaction) is
+    # never earlier, so it is always inside the window. The sender's wallet is locked, so two
     # transfers from one sender can't both count "4 before me" at the same moment.
     recent = db.scalar(
         select(func.count())
